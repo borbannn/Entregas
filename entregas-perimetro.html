@@ -208,13 +208,52 @@
   .dialog .row button { flex: 1; min-height: 64px; }
   .dialog .danger { background: var(--out); border-color: var(--out); color: #fff; }
 
-  @media (min-width: 900px) {
-    body { flex-direction: row; flex-wrap: wrap; }
-    .search { width: 100%; }
-    #map { flex: 1 1 60%; height: auto; }
-    .panel { flex: 0 0 40%; max-height: calc(100dvh - 78px); }
-  }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  /* ---- Mapa em tela cheia com botões flutuantes ---- */
+  body { display: block; }
+  #map { position: fixed; inset: 0; height: auto; min-height: 0; }
+  .search {
+    position: fixed; top: 10px; left: 10px; right: 10px; max-width: 640px; z-index: 1600;
+    border: 0; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.4);
+  }
+  #sugg { left: 0; right: 0; }
+  .status {
+    display: none; position: fixed; top: 84px; left: 10px; right: 10px; max-width: 640px;
+    z-index: 1550; margin: 0; box-shadow: 0 2px 10px rgba(0,0,0,.35);
+  }
+  .status.show { display: block; }
+  .fabs { position: fixed; right: 12px; bottom: 20px; z-index: 1600; display: flex; flex-direction: column; gap: 12px; }
+  .fab {
+    position: relative; width: 62px; height: 62px; min-height: 0; padding: 0; border-radius: 50%;
+    display: grid; place-items: center; background: var(--paper); border: 3px solid var(--ink);
+    box-shadow: 0 2px 8px rgba(0,0,0,.45);
+  }
+  .fab svg { width: 32px; height: 32px; fill: var(--ink); }
+  .fab.dark { background: var(--ink); }
+  .fab.dark svg { fill: #fff; }
+  .fab.on { background: #f5b400; }
+  .badge {
+    position: absolute; top: -8px; right: -8px; min-width: 26px; height: 26px; padding: 0 6px;
+    border-radius: 13px; background: var(--out); color: #fff; font-size: 17px; font-weight: 700;
+    display: grid; place-items: center; border: 2px solid #fff;
+  }
+  .badge:empty { display: none; }
+  .panel {
+    position: fixed; left: 0; right: 0; bottom: 0; max-height: 64vh; flex: none; z-index: 1700;
+    background: var(--field); border-radius: 18px 18px 0 0; box-shadow: 0 -3px 14px rgba(0,0,0,.45);
+    transform: translateY(105%); transition: transform .25s ease; padding-top: 0;
+  }
+  .panel.open { transform: none; }
+  .sheethead {
+    position: sticky; top: -1px; z-index: 2; display: flex; justify-content: space-between; align-items: center;
+    background: var(--field); padding: 10px 2px 8px; font-size: 24px;
+  }
+  .sheethead button { min-height: 48px; width: 56px; padding: 0; display: grid; place-items: center; }
+  .sheethead svg { width: 28px; height: 28px; fill: var(--ink); }
+  @media (min-width: 900px) {
+    .panel { right: auto; width: 440px; left: 10px; bottom: 10px; border-radius: 16px; }
+  }
 </style>
 </head>
 <body>
@@ -225,10 +264,20 @@
   <ul id="sugg" aria-label="Sugestões de endereço"></ul>
 </div>
 
+<div id="status" class="status"></div>
 <div id="map"></div>
 
+<div class="fabs">
+  <button id="whereami" class="fab" aria-label="Minha posição" title="Minha posição"><svg viewBox="0 0 24 24"><path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></svg></button>
+  <button id="pinBtn" class="fab" aria-label="Marcar local exato no mapa" title="Marcar local exato no mapa"><svg viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg></button>
+  <button id="routeAll" class="fab dark" aria-label="Melhor ordem de entrega" title="Melhor ordem de entrega"><svg viewBox="0 0 24 24"><path d="M21.71 11.29l-9-9a.996.996 0 0 0-1.41 0l-9 9a.996.996 0 0 0 0 1.41l9 9c.39.39 1.02.39 1.41 0l9-9a.996.996 0 0 0 0-1.41zM14 14.5V12h-4v3H8v-4c0-.55.45-1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/></svg></button>
+  <button id="listBtn" class="fab" aria-label="Lista de destinos" title="Lista de destinos"><svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg><span id="badge" class="badge"></span></button>
+</div>
+
 <div class="panel">
-  <div id="status" class="status">Digite o endereço do primeiro destino. Ele define o perímetro.</div>
+  <div class="sheethead"><strong>Destinos</strong>
+    <button id="closeSheet" aria-label="Fechar lista"><svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
+  </div>
 
   <div id="route" class="route" hidden></div>
 
@@ -242,8 +291,6 @@
   <div id="empty" class="empty">Nenhum destino ainda.</div>
 
   <div class="footer">
-    <button id="routeAll" class="primary">Melhor ordem</button>
-    <button id="whereami">Minha posição</button>
     <button id="fit">Ver todos</button>
     <button id="wakeBtn">Tela sempre ligada: sim</button>
     <button id="clear">Limpar tudo</button>
@@ -273,12 +320,14 @@
   var q = $("q"), statusEl = $("status"), listEl = $("list"), emptyEl = $("empty");
   var r = $("r"), rv = $("rv"), dv = $("dv");
 
-  var map = L.map("map", { zoomControl: true }).setView([-23.5505, -46.6333], 10);
+  var map = L.map("map", { zoomControl: false }).setView([-23.5505, -46.6333], 10);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: "&copy; OpenStreetMap"
   }).addTo(map);
+  map.attributionControl.setPosition("bottomleft");
   var layer = L.layerGroup().addTo(map);
+  var panelEl = document.querySelector(".panel");
   var circle = null;
   var markers = {};
   var ordered = [];   // destinos na ordem numerada (1 = ponto inicial)
@@ -303,10 +352,14 @@
     } catch (e) {}
   }
 
+  var stTimer = null;
   function setStatus(text, cls) {
     statusEl.textContent = text;
-    statusEl.className = "status" + (cls ? " " + cls : "");
+    statusEl.className = "status show" + (cls ? " " + cls : "");
+    clearTimeout(stTimer);
+    stTimer = setTimeout(function () { statusEl.className = "status"; }, 9000);
   }
+  statusEl.onclick = function () { statusEl.className = "status"; };
 
   function info(p, i) {
     if (i === 0) return { cls: "ref", d: 0, inside: true };
@@ -319,6 +372,7 @@
     markers = {};
     listEl.innerHTML = "";
     emptyEl.style.display = pts.length ? "none" : "block";
+    $("badge").textContent = pts.length || "";
     r.value = radiusKm;
     rv.textContent = fmt(radiusKm).replace(",0", "");
     dv.textContent = "Diâmetro: " + fmt(radiusKm * 2).replace(",0", "") + " km";
@@ -558,7 +612,8 @@
       cb.onclick = clearRoute;
       routeEl.appendChild(cb);
       routeEl.hidden = false;
-      document.querySelector(".panel").scrollTop = 0;
+      panelEl.scrollTop = 0;
+      panelEl.classList.add("open");
       setStatus("Rota traçada.", "in");
     } catch (e) {
       setStatus("Não consegui calcular a rota agora. Verifique a internet e tente de novo.", "err");
@@ -576,12 +631,30 @@
     else { setStatus("Ainda não encontrei sua localização. Verifique o GPS e a permissão do navegador.", "err"); startWatch(); }
   };
 
+  var pinMode = false;
+  $("pinBtn").onclick = function () {
+    pinMode = !pinMode;
+    this.classList.toggle("on", pinMode);
+    $("map").style.cursor = pinMode ? "crosshair" : "";
+    if (pinMode) { panelEl.classList.remove("open"); setStatus("Toque no mapa, no local exato da entrega."); }
+  };
+  map.on("click", async function (e) {
+    if (!pinMode) return;
+    pinMode = false;
+    $("pinBtn").classList.remove("on");
+    $("map").style.cursor = "";
+    setStatus("Marcando o local…");
+    addPlace(await labelFor(e.latlng));
+  });
+  $("listBtn").onclick = function () { panelEl.classList.toggle("open"); };
+  $("closeSheet").onclick = function () { panelEl.classList.remove("open"); };
+
   function showOnMap(id) {
     var m = markers[id];
     if (!m) return;
     map.setView(m.getLatLng(), Math.max(map.getZoom(), m.options.draggable ? 17 : 15), { animate: true });
     m.openPopup();
-    window.scrollTo(0, 0);
+    panelEl.classList.remove("open");
   }
 
   function fit() {
@@ -749,7 +822,28 @@
     });
   }
 
+  function parseCoords(t) {
+    var m = t.match(/@(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || t.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) ||
+      t.match(/^\s*(-?\d{1,3}\.\d+)\s*[,;\s]\s*(-?\d{1,3}\.\d+)\s*$/);
+    if (!m) return null;
+    var la = parseFloat(m[1]), lo = parseFloat(m[2]);
+    return (Math.abs(la) > 90 || Math.abs(lo) > 180) ? null : { lat: la, lon: lo };
+  }
+
+  async function labelFor(ll) {
+    var lab = "Ponto marcado " + ll.lat.toFixed(5) + ", " + ll.lng.toFixed(5);
+    try {
+      var r = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=pt-BR&lat=" +
+        ll.lat + "&lon=" + ll.lng);
+      var ad = (await r.json()).address || {};
+      if (ad.road) lab = ad.road + ", ponto marcado" + (ad.suburb ? ", " + ad.suburb : "");
+    } catch (e) {}
+    return { title: lab, sub: "", label: lab, lat: ll.lat, lon: ll.lng, exact: true };
+  }
+
   async function search(text, limit) {
+    var cc = parseCoords(text);
+    if (cc) { var hh = await labelFor({ lat: cc.lat, lng: cc.lon }); hh.sub = "Coordenadas coladas"; return [hh]; }
     var pq = parseNumber(text);
     if (!pq) return searchBase(text, limit);
 
