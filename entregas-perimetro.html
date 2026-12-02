@@ -220,7 +220,7 @@
 <body>
 
 <div class="search">
-  <input id="q" type="text" placeholder="Rua, avenida ou estrada" autocomplete="off" aria-label="Rua, avenida ou estrada de destino">
+  <input id="q" type="text" placeholder="Rua e número (ex.: Av. Paulista 1000)" autocomplete="off" aria-label="Rua e número do destino">
   <button id="add" class="primary">Adicionar</button>
   <ul id="sugg" aria-label="Sugestões de endereço"></ul>
 </div>
@@ -345,8 +345,21 @@
       var pop = document.createElement("div");
       pop.style.fontSize = "18px";
       pop.textContent = (i + 1) + ". " + p.label;
-      markers[p.id] = L.marker([p.lat, p.lon], { icon: icon }).addTo(layer)
+      markers[p.id] = L.marker([p.lat, p.lon], { icon: icon, draggable: !!p.approx }).addTo(layer)
         .bindPopup(pop, { autoPan: false, offset: [0, -14] });
+      if (p.approx) {
+        markers[p.id].on("dragend", function (e) {
+          var ll = e.target.getLatLng();
+          p.lat = ll.lat; p.lon = ll.lng; p.approx = false;
+          p.label = p.label.replace(" (aprox.)", "");
+          clearRoute();
+          render();
+          if (p === pts[0]) { setStatus("Ponto inicial ajustado.", "in"); return; }
+          var dd = km(pts[0], p);
+          setStatus((dd <= radiusKm ? "Posição ajustada, dentro do perímetro: " : "Posição ajustada, fora do perímetro: ") +
+            fmt(dd) + " km do ponto inicial.", dd <= radiusKm ? "in" : "out");
+        });
+      }
 
       var li = document.createElement("li");
       li.className = inf.cls;
@@ -357,6 +370,12 @@
       t.textContent = i === 0 ? "Ponto inicial" :
         (inf.inside ? "Dentro" : "Fora") + " do perímetro · " + fmt(inf.d) + " km do início";
       box.appendChild(a); box.appendChild(t);
+      if (p.approx) {
+        var ap = document.createElement("div");
+        ap.className = "tag"; ap.style.fontWeight = "700";
+        ap.textContent = "Posição aproximada: arraste o ícone no mapa até o local exato.";
+        box.appendChild(ap);
+      }
       var b = document.createElement("button"); b.textContent = "Excluir";
       b.setAttribute("aria-label", "Excluir destino " + (i + 1));
       b.onclick = function (e) { e.stopPropagation(); removeById(p.id); };
@@ -560,7 +579,7 @@
   function showOnMap(id) {
     var m = markers[id];
     if (!m) return;
-    map.setView(m.getLatLng(), Math.max(map.getZoom(), 15), { animate: true });
+    map.setView(m.getLatLng(), Math.max(map.getZoom(), m.options.draggable ? 17 : 15), { animate: true });
     m.openPopup();
     window.scrollTo(0, 0);
   }
@@ -641,7 +660,8 @@
         title: title.join(", ") || place.join(", "),
         sub: place.join(", "),
         label: uniq(title.concat(place)).join(", "),
-        lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]
+        lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+        road: pr.osm_key === "highway", hn: pr.housenumber || null, st: pr.street || null
       };
     })).slice(0, limit);
   }
@@ -662,17 +682,95 @@
         title: parts.slice(0, 2).join(", "),
         sub: parts.slice(2, 4).join(", "),
         label: parts.slice(0, 4).join(", "),
-        lat: parseFloat(h.lat), lon: parseFloat(h.lon)
+        lat: parseFloat(h.lat), lon: parseFloat(h.lon),
+        road: h.category === "highway"
       };
     })).slice(0, limit);
   }
 
-  async function search(text, limit) {
+  async function searchBase(text, limit) {
     try {
       var r1 = await searchPhoton(text, limit);
       if (r1.length) return r1;
     } catch (e) {}
     return searchNominatim(text, limit);
+  }
+
+  // ---------- Número da casa ----------
+  var TYPEWORDS = ["rua","r","av","avenida","estrada","est","travessa","tv","alameda","al",
+    "rodovia","rod","viela","praca","pca","largo","beco","vila"];
+
+  function norm(t) { return (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+
+  // separa "Av Paulista 1000, Bela Vista" em rua / número / resto
+  function parseNumber(text) {
+    var t = text.replace(/\b(?:n[º°o]\.?|num(?:ero)?\.?)\s*(?=\d)/gi, "");
+    var re = /(^|[\s,])(\d{1,5})(?=$|[\s,])/g, m, pick = null;
+    while ((m = re.exec(t))) {
+      var start = m.index + m[1].length, end = start + m[2].length;
+      var before = t.slice(0, start).trim();
+      var after = t.slice(end);
+      if (!before) continue;
+      if (/^\s+de\s/i.test(after)) continue;                     // "25 de Março"
+      var prev = norm(before.split(/[\s,]+/).pop());
+      if (TYPEWORDS.indexOf(prev) >= 0) continue;                // "Rua 7"
+      pick = { street: before.replace(/[\s,]+$/, ""), num: m[2], rest: after.replace(/^[\s,\-]+/, "") };
+    }
+    return pick;
+  }
+
+  function streetMatches(want, got) {
+    var g = norm(got);
+    var words = norm(want).split(/[^a-z0-9]+/).filter(function (w) {
+      return w.length >= 3 && TYPEWORDS.indexOf(w) < 0;
+    });
+    return words.every(function (w) { return g.indexOf(w) >= 0; });
+  }
+
+  // tenta achar o número exato (inclui numeração interpolada) no Nominatim
+  async function nominatimHouse(streetName, num) {
+    var url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=br" +
+      "&accept-language=pt-BR&addressdetails=1&viewbox=-47.2,-23.0,-46.0,-24.2&bounded=1&street=" +
+      encodeURIComponent(num + " " + streetName);
+    var res = await fetch(url);
+    var data = await res.json();
+    return data.filter(function (h) {
+      var ad = h.address || {};
+      return ad.house_number && ad.road && streetMatches(streetName, ad.road);
+    }).map(function (h) {
+      var ad = h.address;
+      var place = uniq([ad.suburb || ad.neighbourhood || ad.quarter, ad.city || ad.town || ad.municipality]);
+      var title = ad.road + ", " + ad.house_number;
+      return {
+        title: title, sub: place.join(", "),
+        label: uniq([title].concat(place)).join(", "),
+        lat: parseFloat(h.lat), lon: parseFloat(h.lon), exact: true
+      };
+    });
+  }
+
+  async function search(text, limit) {
+    var pq = parseNumber(text);
+    if (!pq) return searchBase(text, limit);
+
+    var exact = [];
+    try {
+      var cand = await searchPhoton(pq.street + " " + pq.num + (pq.rest ? " " + pq.rest : ""), 20);
+      exact = cand.filter(function (c) {
+        return c.hn && norm(c.hn) === norm(pq.num) && streetMatches(pq.street, c.st);
+      }).map(function (c) { c.exact = true; return c; });
+    } catch (e) {}
+
+    var roads = (await searchBase(pq.street + (pq.rest ? " " + pq.rest : ""), 20)).filter(function (c) { return c.road; });
+    var approx = roads.map(function (c) {
+      return {
+        title: c.title + ", " + pq.num + " (aprox.)",
+        sub: c.sub,
+        label: c.title + ", " + pq.num + (c.sub ? ", " + c.sub : "") + " (aprox.)",
+        lat: c.lat, lon: c.lon, approx: true, num: pq.num, stName: c.title
+      };
+    });
+    return exact.concat(approx).slice(0, limit);
   }
 
   function hideSugg() { suggEl.className = ""; suggEl.innerHTML = ""; current = []; }
@@ -710,7 +808,14 @@
     if (busy) return;
     busy = true;
     seq++; clearTimeout(timer); hideSugg(); clearRoute();
-    var p = { id: nextId++, label: h.label, lat: h.lat, lon: h.lon };
+    if (h.approx && h.num) {
+      setStatus("Procurando o número exato…");
+      try {
+        var found = await nominatimHouse(h.stName, h.num);
+        if (found.length) h = found[0];
+      } catch (e) {}
+    }
+    var p = { id: nextId++, label: h.label, lat: h.lat, lon: h.lon, approx: !!h.approx };
     pts.push(p);
     q.value = "";
     render();
@@ -728,6 +833,10 @@
           "Este destino está a " + fmt(d) + " km do primeiro (limite " + fmt(radiusKm).replace(",0", "") + " km). Excluir?");
         if (del) { removeById(p.id); setStatus("Destino fora do perímetro excluído.", "out"); }
       }
+    }
+    if (p.approx && pts.indexOf(p) >= 0) {
+      map.setView([p.lat, p.lon], 17);
+      statusEl.textContent += " O número " + h.num + " não está no mapa: arraste o ícone até o local exato.";
     }
     busy = false;
   }
