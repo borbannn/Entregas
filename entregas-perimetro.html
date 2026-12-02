@@ -322,10 +322,18 @@
   var r = $("r"), rv = $("rv"), dv = $("dv");
 
   var map = L.map("map", { zoomControl: false }).setView([-23.5505, -46.6333], 10);
-  var base = L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-    subdomains: "abcd", maxZoom: 20,
-    attribution: "&copy; OpenStreetMap, &copy; CARTO"
+  var base = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 19,
+    attribution: "Mapa: Esri, HERE, Garmin, OpenStreetMap"
   }).addTo(map);
+  var osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: "&copy; OpenStreetMap"
+  });
+  var tileErrors = 0;
+  base.on("tileerror", function () {
+    // se o mapa principal falhar, usa o OpenStreetMap
+    if (++tileErrors === 6 && !isSat) { map.removeLayer(base); osm.addTo(map); base = osm; }
+  });
   var sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
     maxZoom: 19, attribution: "Imagens: Esri"
   });
