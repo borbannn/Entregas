@@ -245,6 +245,7 @@
     <button id="routeAll" class="primary">Melhor ordem</button>
     <button id="whereami">Minha posição</button>
     <button id="fit">Ver todos</button>
+    <button id="wakeBtn">Tela sempre ligada: sim</button>
     <button id="clear">Limpar tudo</button>
   </div>
 </div>
@@ -758,9 +759,36 @@
     if (ok) { pts = []; clearRoute(); render(); setStatus("Digite o endereço do primeiro destino. Ele define o perímetro."); }
   };
 
+  // ---------- Tela sempre ligada ----------
+  var wake = null, wakeWanted = true, WKEY = "entregas-tela-ligada";
+  try { if (localStorage.getItem(WKEY) === "nao") wakeWanted = false; } catch (e) {}
+  var wakeBtn = $("wakeBtn");
+
+  function wakeLabel() {
+    if (!("wakeLock" in navigator)) { wakeBtn.textContent = "Tela sempre ligada: indisponível"; return; }
+    wakeBtn.textContent = "Tela sempre ligada: " + (wakeWanted ? "sim" : "não");
+  }
+  async function getWake() {
+    if (!wakeWanted || wake || !("wakeLock" in navigator) || document.visibilityState !== "visible") return;
+    try {
+      wake = await navigator.wakeLock.request("screen");
+      wake.addEventListener("release", function () { wake = null; });
+    } catch (e) { wake = null; }
+  }
+  wakeBtn.onclick = function () {
+    wakeWanted = !wakeWanted;
+    try { localStorage.setItem(WKEY, wakeWanted ? "sim" : "nao"); } catch (e) {}
+    if (wakeWanted) getWake(); else if (wake) { wake.release(); wake = null; }
+    wakeLabel();
+  };
+  document.addEventListener("visibilitychange", getWake);
+  document.addEventListener("pointerdown", getWake);
+  wakeLabel();
+
   load();
   render();
   startWatch();
+  getWake();
   if (pts.length) { fit(); setStatus(pts.length + " destino(s) recuperado(s)."); }
 })();
 </script>
